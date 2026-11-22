@@ -37,6 +37,7 @@ struct DesktopNotice: Equatable {
     @Published private(set) var lockedMode = false
     var configurationChanged: (() -> Void)?
     var openMail: (((folder: UInt64, item: UInt64)?) -> Void)?
+    var unreadCountChanged: ((UInt64?) -> Void)?
     private let backend: any DesktopNotifying
     private let defaults: UserDefaults
     private var session: UUID?
@@ -104,7 +105,7 @@ struct DesktopNotice: Equatable {
     }
     func clearMail() {
         generation &+= 1; session = nil; lockedMode = false; routes = [:]; order = []; delivered = []
-        backend.clear(); backend.badge(nil)
+        backend.clear(); backend.badge(nil); unreadCountChanged?(nil)
     }
     func monitorUnavailable() {
         clearMail(); status = "Mail alerts are paused. Unlock Mail again or toggle notifications to retry."
@@ -114,6 +115,7 @@ struct DesktopNotice: Equatable {
         let version = generation
         let anonymous = lockedMode
         backend.badge(options.badge && unread > 0 ? unread : nil)
+        unreadCountChanged?(unread > 0 ? unread : nil)
         let fresh = batch.filter { delivered.insert($0.id).inserted }
         // Dedupe state is bounded; SDK separately bounds CREATE-event replay.
         if delivered.count > 4096 { delivered = Set(fresh.map(\.id)) }
