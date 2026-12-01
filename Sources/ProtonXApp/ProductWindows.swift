@@ -19,9 +19,11 @@ import ProtonXCore
     private var windows: [ProductRoute: Reference] = [:]
     private var opener: ((ProductRoute) -> Void)?
     private var selector: ((ProductRoute) -> Void)?
+    private var mailtoHandler: ((MailtoLink) -> Void)?
     private var launchFinished = false
     private var generation = 0
     private(set) var pending: ProductRoute?
+    private(set) var pendingMailto: MailtoLink?
     private let enqueue: (@escaping @MainActor () -> Void) -> Void
 
     init(enqueue: @escaping (@escaping @MainActor () -> Void) -> Void = { action in
@@ -40,15 +42,26 @@ import ProtonXCore
         self.selector = selector
         openPending()
     }
+    func installMailtoHandler(_ handler: @escaping (MailtoLink) -> Void) {
+        self.mailtoHandler = handler
+        openPending()
+    }
     func open(_ product: ProductRoute) {
         generation += 1
         pending = product
         openPending()
     }
     func open(urls: [URL]) {
-        // The last valid product is the user's latest intent. No account or
-        // session data is accepted in these links.
-        if let product = urls.compactMap({ ProductRoute(url: $0) }).last { open(product) }
+        // The last valid launch link is the user's latest intent. Product links
+        // carry no account/session data; mailto: links only pre-fill a new draft.
+        for url in urls {
+            if let mailto = MailtoLink(url: url) {
+                pendingMailto = mailto
+                open(.mail)
+            } else if let product = ProductRoute(url: url) {
+                open(product)
+            }
+        }
     }
     func showSuite() {
         if let target = windows[.pass]?.target, target.isAvailable { target.bringForward() }
@@ -74,6 +87,10 @@ import ProtonXCore
             self.selector?(product)
             window.bringForward()
             self.pending = nil
+            if product == .mail, let mailto = self.pendingMailto, let handler = self.mailtoHandler {
+                self.pendingMailto = nil
+                handler(mailto)
+            }
         }
     }
 }

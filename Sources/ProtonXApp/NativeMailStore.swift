@@ -141,6 +141,7 @@ final class NativeMailStore: ObservableObject {
     private var hasSession: Bool
     private var loadedFolder: UInt64?
     private var cacheFirstActive = false
+    private var pendingMailto: MailtoLink?
     private var demoMessages: [NativeMailMessage] = []
     private var demoHTML: [UInt64: String] = [:]
     private var demoBodies: [UInt64: String] = [:]
@@ -273,6 +274,10 @@ final class NativeMailStore: ObservableObject {
             restartNotifications(preserveDelivered: preserveDeliveredNotifications)
             startPeriodicRefresh()
             try await load(captured: captured, mode: cacheFirstActive ? "local" : nil)
+            if let queued = pendingMailto, phase == .open, draft == nil {
+                pendingMailto = nil
+                Task { @MainActor [weak self] in self?.compose("new", mailto: queued) }
+            }
         default: throw ProtonXError.invalidResponse
         }
     }
@@ -712,7 +717,30 @@ final class NativeMailStore: ObservableObject {
         }
     }
     private func clearActionUndo() { undoExpiration?.cancel(); undoExpiration = nil; undoToken = nil; undoExpiry = nil; demoUndo = nil }
-    func compose(_ mode: String = "new", recipients: [String] = []) {
+    func openMailto(_ link: MailtoLink) {
+        if phase == .open {
+            if draft != nil {
+                notice = "Save or close your current draft before opening a mailto link."
+                return
+            }
+            if busy || threadLoading {
+                pendingMailto = link
+                return
+            }
+            compose("new", mailto: link)
+        } else if phase == .locked || phase == .signingIn || phase == .totp || phase == .mailboxPassword {
+            pendingMailto = link
+        }
+    }
+    private func applyMailto(_ link: MailtoLink) {
+        guard let editorState else { return }
+        if !link.to.isEmpty { editorState.to = link.to.joined(separator: ", ") }
+        if !link.cc.isEmpty { editorState.cc = link.cc.joined(separator: ", ") }
+        if !link.bcc.isEmpty { editorState.bcc = link.bcc.joined(separator: ", ") }
+        if !link.subject.isEmpty { editorState.subject = link.subject }
+        if !link.body.isEmpty { editorState.text = link.body }
+    }
+    func compose(_ mode: String = "new", recipients: [String] = [], mailto: MailtoLink? = nil) {
         guard recipients.count <= 100, recipients.allSatisfy(ContactRecipients.valid) else { return }
         guard phase == .open, !busy, !threadLoading, draft == nil else { return }
         guard mode == "new" || selectedMessage != nil else { return }
@@ -736,6 +764,7 @@ final class NativeMailStore: ObservableObject {
             let toList = mode == "forward" ? [] : (reply.map { [ownMessage ? $0.recipient : $0.sender] } ?? [])
             draft = NativeMailDraft(token: 1, sender: sender, senders: senders, to: toList, subject: subject, quote: quote, state: .editing)
             editorState?.to = recipients.isEmpty ? (editorState?.to ?? "") : recipients.joined(separator: ", ")
+            if let mailto { applyMailto(mailto) }
             return
         }
         perform { [self] captured in
@@ -744,6 +773,7 @@ final class NativeMailStore: ObservableObject {
             guard let next = result.draft else { throw ProtonXError.invalidResponse }
             draft = next
             if !recipients.isEmpty { editorState?.to = recipients.joined(separator: ", ") }
+            if let mailto { applyMailto(mailto) }
             startDraftAttachmentPolling()
         }
     }
