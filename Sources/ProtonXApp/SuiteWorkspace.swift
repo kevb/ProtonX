@@ -103,6 +103,7 @@ import ProtonXCore
     }
     private func configureCalendarStore(_ store: CalendarStore) {
         store.setSystemSuspended(systemAuthenticationSuspended)
+        if !previewOnly, makeNotificationsAvailable { store.configureNotifications(NativeNotifications.shared) }
         store.objectWillChange.sink { [weak self] _ in self?.productChanged() }.store(in: &observations)
     }
     func openAlias() {
@@ -479,6 +480,10 @@ struct SuiteWindow: View {
             NativeNotifications.shared.openMail = { target in
                 ProductWindows.shared.open(.mail)
                 if let target { workspace.mail?.openNotification(folder: target.folder, item: target.item) }
+            }
+            NativeNotifications.shared.openCalendar = { eventID in
+                ProductWindows.shared.open(.calendar)
+                workspace.calendar?.openReminder(eventID: eventID)
             }
             SystemIntegration.shared.lockSuite = { workspace.lock() }
             SystemIntegration.shared.terminateSuite = { workspace.terminate() }
