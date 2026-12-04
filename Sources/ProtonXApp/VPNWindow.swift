@@ -75,34 +75,8 @@ struct VPNWindow: View {
                     .background(PassTheme.sidebar, in: RoundedRectangle(cornerRadius: 16))
                     .frame(maxWidth: 420)
                 } else {
-                    if !accounts.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Connect with an existing ProtonX account").font(.headline)
-                            Text("Uses a one-use Proton session fork to create an isolated VPN session in Keychain.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            ForEach(accounts) { option in
-                                Button {
-                                    connectAccount(option.product)
-                                } label: {
-                                    HStack {
-                                        Image(systemName: option.product == .mail ? "envelope" : "key")
-                                        Text(option.needsUnlock ? "Unlock \(option.title) to connect" : "Continue with \(option.title)")
-                                        Spacer()
-                                        Image(systemName: "arrow.right")
-                                    }
-                                    .padding(.vertical, 6)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(store.busy)
-                            }
-                        }
-                        .padding(20)
-                        .background(PassTheme.sidebar, in: RoundedRectangle(cornerRadius: 16))
-                        .frame(maxWidth: 420)
-                    }
-
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Sign in directly").font(.headline)
+                        Text("Sign in with Proton").font(.headline)
                         TextField("Proton username or email", text: $username)
                             .textFieldStyle(.roundedBorder)
                             .disabled(store.busy)

@@ -12,12 +12,27 @@ import (
 )
 
 const (
-	defaultVPNHost    = "https://mail-api.proton.me"
-	defaultAuthHost   = "https://mail-api.proton.me"
-	vpnAppVersion     = "web-calendar@5.0.135.5"
-	handoffAppVersion = "web-calendar@5.0.135.5"
+	defaultVPNHost    = "https://vpn-api.proton.me"
+	defaultAuthHost   = "https://vpn-api.proton.me"
+	vpnAppVersion     = "macos-vpn@4.12.0"
+	handoffAppVersion = "macos-vpn@4.12.0"
 	vpnUserAgent      = "ProtonX-VPN/0.1"
 )
+
+type unauthHeaderTransport struct {
+	base  http.RoundTripper
+	uid   string
+	token string
+}
+
+func (t *unauthHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	if clone.Header.Get("Authorization") == "" && t.uid != "" && t.token != "" {
+		clone.Header.Set("x-pm-uid", t.uid)
+		clone.Header.Set("Authorization", "Bearer "+t.token)
+	}
+	return t.base.RoundTrip(clone)
+}
 
 type originLockedTransport struct {
 	allowedHosts map[string]struct{}

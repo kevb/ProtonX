@@ -238,15 +238,31 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 	case "login":
 		pw := []byte(c.Password)
 		defer clear(pw)
-		client, auth, err := e.manager.NewClientWithLogin(ctx, c.Username, pw)
+		unauthUID, unauthToken, uerr := createUnauthSession(ctx, e.httpClient, e.authHost)
+		if uerr != nil {
+			return nil, uerr
+		}
+		loginManager := proton.New(
+			proton.WithHostURL(e.authHost),
+			proton.WithAppVersion(vpnAppVersion),
+			proton.WithTransport(&unauthHeaderTransport{
+				base:  e.httpClient.Transport,
+				uid:   unauthUID,
+				token: unauthToken,
+			}),
+		)
+		client, auth, err := loginManager.NewClientWithLogin(ctx, c.Username, pw)
 		if err != nil {
 			var apiErr *proton.APIError
-			if errors.As(err, &apiErr) && apiErr.Code == 9001 {
-				return nil, errVerify
+			if errors.As(err, &apiErr) {
+				if apiErr.Code == 9001 {
+					return nil, errVerify
+				}
+				return nil, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "login", status: apiErr.Status, code: int(apiErr.Code)}
 			}
-			return nil, errors.New("operation_failed")
+			return nil, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "login"}
 		}
-		sess := savedSession{UID: auth.UID, AccessToken: auth.AccessToken, RefreshToken: auth.RefreshToken}
+		sess := savedSession{UID: auth.UID, AccessToken: auth.AccessToken, RefreshToken: auth.RefreshToken, AppVersion: vpnAppVersion}
 		if auth.TwoFA.Enabled&proton.HasTOTP != 0 {
 			if e.client != nil {
 				e.client.Close()
@@ -340,6 +356,10 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 				return nil, errSessionExpired
 			}
 			return nil, errStorage
+		}
+		if s.AppVersion != "" && !strings.HasPrefix(s.AppVersion, "macos-vpn@") {
+			_ = e.backend.Delete()
+			return nil, errSessionExpired
 		}
 		e.attachClient(s)
 		// Validate the saved session (and auto-refresh if expired).

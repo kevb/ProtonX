@@ -156,6 +156,38 @@ type forkResult struct {
 	RefreshToken string
 }
 
+func createUnauthSession(ctx context.Context, client *http.Client, baseURL string) (string, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/auth/v4/sessions", strings.NewReader("{}"))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-pm-appversion", vpnAppVersion)
+	req.Header.Set("User-Agent", vpnUserAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32769))
+	defer clear(body)
+	if err != nil || len(body) > 32768 {
+		return "", "", &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "unauth_session", status: resp.StatusCode}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "unauth_session", status: resp.StatusCode, code: extractProtonCode(body)}
+	}
+	var wire struct {
+		Code        int    `json:"Code"`
+		UID         string `json:"UID"`
+		AccessToken string `json:"AccessToken"`
+	}
+	if json.Unmarshal(body, &wire) != nil || wire.Code != 1000 || wire.UID == "" || wire.AccessToken == "" {
+		return "", "", &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "unauth_session", status: resp.StatusCode, code: wire.Code}
+	}
+	return wire.UID, wire.AccessToken, nil
+}
+
 func consumeSessionFork(ctx context.Context, client *http.Client, origin, selector string) (forkResult, error) {
 	var out forkResult
 	if !forkSelectorRe.MatchString(selector) {
