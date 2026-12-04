@@ -2,7 +2,7 @@
 import Foundation
 
 enum LockTarget: Hashable, CaseIterable, Sendable {
-    case pass, mail, calendar
+    case pass, mail, calendar, vpn
 }
 
 struct LockSettings: Equatable, Sendable {
