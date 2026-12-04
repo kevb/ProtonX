@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	defaultVPNHost  = "https://vpn-api.proton.me"
-	defaultAuthHost = "https://mail-api.proton.me"
-	vpnAppVersion   = "macos-vpn@4.12.0"
-	vpnUserAgent    = "ProtonX-VPN/0.1"
+	defaultVPNHost    = "https://vpn-api.proton.me"
+	defaultAuthHost   = "https://mail-api.proton.me"
+	vpnAppVersion     = "macos-vpn@4.12.0"
+	handoffAppVersion = "web-calendar@5.0.135.5"
+	vpnUserAgent      = "ProtonX-VPN/0.1"
 )
 
 type originLockedTransport struct {

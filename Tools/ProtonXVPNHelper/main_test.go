@@ -74,6 +74,10 @@ func TestOriginLockedTransportBlocksForeignHost(t *testing.T) {
 func TestHandoffSnapshotAndLoadsAgainstMockServer(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/v4/sessions/forks/sel_123", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-pm-appversion") != handoffAppVersion {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"Code":         1000,
 			"UID":          "uid-1",
@@ -83,7 +87,7 @@ func TestHandoffSnapshotAndLoadsAgainstMockServer(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/vpn/v2", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-pm-uid") != "uid-1" || r.Header.Get("Authorization") != "Bearer acc-1" {
+		if r.Header.Get("x-pm-uid") != "uid-1" || r.Header.Get("Authorization") != "Bearer acc-1" || r.Header.Get("x-pm-appversion") != handoffAppVersion {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

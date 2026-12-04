@@ -165,13 +165,25 @@ func (e *vpnEngine) loadSession() (savedSession, error) {
 	return s, nil
 }
 
+func (e *vpnEngine) managerFor(appVersion string) *proton.Manager {
+	if appVersion == "" || appVersion == vpnAppVersion {
+		return e.manager
+	}
+	return proton.New(
+		proton.WithHostURL(e.authHost),
+		proton.WithAppVersion(appVersion),
+		proton.WithTransport(e.httpClient.Transport),
+	)
+}
+
 func (e *vpnEngine) attachClient(s savedSession) {
 	if e.client != nil {
 		e.client.Close()
 	}
-	c := e.manager.NewClient(s.UID, s.AccessToken, s.RefreshToken)
+	appVer := s.effectiveAppVersion()
+	c := e.managerFor(appVer).NewClient(s.UID, s.AccessToken, s.RefreshToken)
 	c.AddAuthHandler(func(a proton.Auth) {
-		updated := savedSession{UID: a.UID, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken}
+		updated := savedSession{UID: a.UID, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, AppVersion: appVer}
 		e.session = updated
 		_ = e.persistSession(updated)
 	})
@@ -183,11 +195,12 @@ func (e *vpnEngine) refreshSession(ctx context.Context) error {
 	if !e.session.valid() {
 		return errSessionExpired
 	}
-	c, auth, err := e.manager.NewClientWithRefresh(ctx, e.session.UID, e.session.RefreshToken)
+	appVer := e.session.effectiveAppVersion()
+	c, auth, err := e.managerFor(appVer).NewClientWithRefresh(ctx, e.session.UID, e.session.RefreshToken)
 	if err != nil {
 		return errSessionExpired
 	}
-	updated := savedSession{UID: auth.UID, AccessToken: auth.AccessToken, RefreshToken: auth.RefreshToken}
+	updated := savedSession{UID: auth.UID, AccessToken: auth.AccessToken, RefreshToken: auth.RefreshToken, AppVersion: appVer}
 	if err := e.persistSession(updated); err != nil {
 		c.Close()
 		return errStorage
@@ -196,7 +209,7 @@ func (e *vpnEngine) refreshSession(ctx context.Context) error {
 		e.client.Close()
 	}
 	c.AddAuthHandler(func(a proton.Auth) {
-		u := savedSession{UID: a.UID, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken}
+		u := savedSession{UID: a.UID, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, AppVersion: appVer}
 		e.session = u
 		_ = e.persistSession(u)
 	})
@@ -281,7 +294,12 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 		if err != nil || fork.UserID != c.Handoff.AccountID {
 			return nil, errHandoff
 		}
-		candidate := savedSession{UID: fork.UID, AccessToken: fork.AccessToken, RefreshToken: fork.RefreshToken}
+		candidate := savedSession{
+			UID:          fork.UID,
+			AccessToken:  fork.AccessToken,
+			RefreshToken: fork.RefreshToken,
+			AppVersion:   handoffAppVersion,
+		}
 		// Verify the forked session can access /vpn/v2 before staging it.
 		if body, _, err := doAuthenticatedGET(ctx, e.httpClient, e.vpnHost, "/vpn/v2", candidate); err != nil {
 			return nil, errHandoff

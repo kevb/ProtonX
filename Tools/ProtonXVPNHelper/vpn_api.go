@@ -28,6 +28,14 @@ type savedSession struct {
 	UID          string `json:"uid"`
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
+	AppVersion   string `json:"appVersion,omitempty"`
+}
+
+func (s savedSession) effectiveAppVersion() string {
+	if s.AppVersion != "" {
+		return s.AppVersion
+	}
+	return vpnAppVersion
 }
 
 func (s savedSession) valid() bool {
@@ -91,7 +99,7 @@ func consumeSessionFork(ctx context.Context, client *http.Client, origin, select
 	if err != nil {
 		return out, errHandoff
 	}
-	req.Header.Set("x-pm-appversion", vpnAppVersion)
+	req.Header.Set("x-pm-appversion", handoffAppVersion)
 	req.Header.Set("User-Agent", vpnUserAgent)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -134,9 +142,8 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 	}
 	req.Header.Set("x-pm-uid", sess.UID)
 	req.Header.Set("Authorization", "Bearer "+sess.AccessToken)
-	req.Header.Set("x-pm-appversion", vpnAppVersion)
+	req.Header.Set("x-pm-appversion", sess.effectiveAppVersion())
 	req.Header.Set("User-Agent", vpnUserAgent)
-	req.Header.Set("Accept", "application/vnd.protonmail.v1+json")
 
 	resp, err := client.Do(req)
 	if err != nil {
