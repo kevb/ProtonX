@@ -48,7 +48,11 @@ struct MailComposer: View {
                 } else {
                     Button("Close") { confirmClosePending = true }.disabled(store.busy)
                 }
-            }.padding(20).background(MailTheme.sidebar)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(MailTheme.sidebar, ignoresSafeAreaEdges: [])
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -91,11 +95,15 @@ struct MailComposer: View {
                     }
                     MailAttachmentsView(store: store, composing: true).padding(.vertical, 12)
 
-                }.padding(.horizontal, 24)
-            }.accessibilityIdentifier("mailComposerScroll").background(MailTheme.canvas)
+                }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: isDetached ? .infinity : 820, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }.accessibilityIdentifier("mailComposerScroll").background(MailTheme.canvas, ignoresSafeAreaEdges: [])
             if let error = store.error {
                 Text(error).font(.callout).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 10)
             }
+            Divider()
             HStack(spacing: 14) {
                 Button { confirmDiscard = true } label: { Image(systemName: "trash").accessibilityLabel("Discard draft") }.buttonStyle(.plain).disabled(!editable)
                 Button("Save Draft") { store.saveDraft(content) }.buttonStyle(.plain).disabled(!editable)
@@ -106,8 +114,11 @@ struct MailComposer: View {
                 Spacer()
                 Button { confirmSend = true } label: { Label("Send", systemImage: "paperplane.fill") }
                     .buttonStyle(MailActionStyle(primary: true)).disabled(!editable || !valid).keyboardShortcut(.return, modifiers: [.command])
-            }.padding(20).background(MailTheme.collection)
-        }.frame(minWidth: 580, maxWidth: isDetached ? .infinity : 850, minHeight: 600, maxHeight: .infinity)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(MailTheme.collection, ignoresSafeAreaEdges: [])
+        }.frame(minWidth: 580, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
         .onAppear {
             focus = editor.to.isEmpty ? "to" : "body"
             if !store.contactsLoaded && !store.contactsBusy && store.phase == .open {
