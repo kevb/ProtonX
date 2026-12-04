@@ -143,6 +143,85 @@ remain separate gates.
 - Compare the gallery and deeper integration before choosing a direction; neither
   is committed or implemented yet. Keep Drive's session separate from Pass and Mail.
 
+## Proton VPN (backlog)
+
+Add native Proton VPN support to the ProtonX suite with an isolated session
+(`org.kevb.ProtonX.VPN`), pinned Proton implementations
+([`ProtonVPN/ios-mac-app`](https://github.com/ProtonVPN/ios-mac-app) and
+[`ProtonVPN/local-agent-rs`](https://github.com/ProtonVPN/local-agent-rs)), and
+authoritative server plan/tier enforcement. Because macOS
+`NEPacketTunnelProvider` requires a signed Apple Developer provisioning profile
+with the `com.apple.developer.networking.networkextension` entitlement, the
+backlog separates the workspace, helper, auth, server catalog, and WireGuard
+certificate provisioning from the pluggable tunnel backend.
+
+1. **VPN-1 — Suite Workspace, State Machine & Synthetic Preview:** Add **VPN**
+   to the suite product rail, Home, and launcher routing (`ProductRoute.vpn`)
+   with a native SwiftUI workspace (connection status card, Quick Connect,
+   country/city/server list with load/tier/feature badges, search/filter,
+   connection stats panel, and isolated synthetic preview). Cover filtering,
+   fastest-server selection, and lock/lifecycle isolation with unit tests.
+2. **VPN-2 — Native VPN Helper (`protonx-vpn`), Auth & Server Directory:** Build
+   a bounded helper (`Tools/ProtonXVPNHelper`) with isolated Keychain session
+   storage (`org.kevb.ProtonX.VPN`), optional one-use session-fork handoff from
+   unlocked Mail/Pass plus standalone native SRP/TOTP sign-in, `/vpn/v2`
+   entitlements fetch, and authenticated `/vpn/v1/logicals` server catalog and
+   live load updates. Never log raw helper output or secrets; preserve server
+   plan limits.
+3. **VPN-3 — WireGuard Keypair & Proton VPN Certificate Provisioning:** Generate
+   client Ed25519/X25519 keys stored only in Keychain, request short-lived
+   signed certificates from Proton's `/vpn/v1/certificate` API with automatic
+   refresh, and assemble validated in-memory WireGuard tunnel configs (plus an
+   optional, explicit user-confirmed `.conf` export).
+4. **VPN-4 — Live WireGuard Tunnel Backend (Connect / Disconnect / Reconnect):**
+   Implement a pluggable `VPNTunnelBackend` protocol supporting signed macOS
+   `NEPacketTunnelProvider` builds as well as an explicit opt-in local
+   WireGuard backend for unsigned dev builds, with live state/IP/byte counters
+   and clean disconnect/teardown on lock or quit.
+5. **VPN-5 — Local Agent (`local-agent-rs`) & Security Controls:** Integrate
+   Proton's `local-agent-rs` over the active tunnel for NetShield
+   (ad/malware/tracker blocking), Moderate NAT, VPN Accelerator, Safe Mode, and
+   server-pushed session/certificate status updates, respecting plan limits.
+6. **VPN-6 — macOS Menu-Bar Quick Connect, Profiles & Kill Switch:** Add live
+   VPN status and Quick Connect / Disconnect / recent countries to the ProtonX
+   menu-bar item, saved connection profiles (Fastest, P2P, Secure Core, country),
+   and Kill Switch / auto-connect controls where supported by the active backend.
+
+## Proton Drive (backlog)
+
+Add native Proton Drive support with an isolated session
+(`org.kevb.ProtonX.Drive`) and pinned Proton implementations
+([`ProtonDriveApps/sdk`](https://github.com/ProtonDriveApps/sdk) and
+[`ProtonDriveApps/ios-drive`](https://github.com/ProtonDriveApps/ios-drive) as
+reference). Do not silently replace or conflict with the official Proton Drive
+Finder extension; start with a clean native browser/transfer/photos workspace
+and evaluate signed `NSFileProviderReplicatedExtension` integration separately.
+
+1. **DRIVE-1 — Suite Workspace & Synthetic File Browser:** Add **Drive** to the
+   suite product rail, Home, and launcher routing (`ProductRoute.drive`) with a
+   native three-pane file browser (My Files, Computers, Shared with me, Trash;
+   breadcrumbs; list/grid view; metadata inspector; search/filter) backed by
+   synthetic fixtures and store/UI unit tests.
+2. **DRIVE-2 — Native Drive Helper (`protonx-drive`), Auth & Encrypted Tree:**
+   Build a bounded helper (`Tools/ProtonXDriveHelper`) using Proton's pinned
+   Drive SDK/crypto with isolated Keychain session storage
+   (`org.kevb.ProtonX.Drive`), session-fork handoff or native sign-in, volume
+   bootstrap, decrypted folder listing, and event-polling refresh.
+3. **DRIVE-3 — Verified Downloads, Quick Look Preview & Temp Lifecycle:**
+   Stream-decrypt and verify block signatures on download with progress and
+   cancellation, Save-As export, and Quick Look previews with bounded,
+   cleaned-up temporary files.
+4. **DRIVE-4 — Encrypted Uploads, Folder Management & Trash:** Drag-and-drop and
+   file-picker chunked encrypted uploads with progress/cancellation, conflict
+   handling, create folder, rename, move, and Trash/restore (deferring permanent
+   deletion behind explicit confirmation).
+5. **DRIVE-5 — Drive Photos Native Gallery:** Native chronological Photos tab
+   inside Drive (thumbnails, timeline, full-size viewer, verified original
+   export) and evaluation of optional Apple Photos import/export workflows.
+6. **DRIVE-6 — Sharing, Offline Pinning & File Provider Evaluation:** Managed
+   share links (expiry/password/revocation), opt-in encrypted offline pinning,
+   and a signed macOS `NSFileProviderReplicatedExtension` feasibility spike.
+
 ## Packaging
 
 - Decide separate process/sandbox packaging after proving the suite UX and IPC needs.
