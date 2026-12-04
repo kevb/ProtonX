@@ -245,12 +245,20 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		stage := "net_do_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		if errors.Is(err, context.DeadlineExceeded) {
+			stage = "timeout_do_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		}
+		return nil, 0, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: stage}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
-		return nil, resp.StatusCode, err
+		stage := "net_read_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		if errors.Is(err, context.DeadlineExceeded) {
+			stage = "timeout_read_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		}
+		return nil, resp.StatusCode, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: stage, status: resp.StatusCode}
 	}
 	if len(body) > maxHTTPBodyBytes {
 		return nil, resp.StatusCode, errTooLarge
