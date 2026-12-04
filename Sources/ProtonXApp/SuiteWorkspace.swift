@@ -210,6 +210,10 @@ import ProtonXCore
         }
     }
     func openMailForContacts() { select(.mail); returnToContacts = true }
+    func handleMailto(_ link: MailtoLink) {
+        select(.mail)
+        mail?.openMailto(link)
+    }
     func writeContactEmail(_ addresses: [String]) {
         guard mail?.phase == .open, mail?.draft == nil, mail?.busy == false else { return }
         guard let merged = try? ContactRecipients.appending(addresses, to: "", otherFields: []) else { return }
@@ -465,6 +469,7 @@ struct SuiteWindow: View {
             if workspace.selected == .mail || workspace.selected == .contacts { workspace.mail?.localAuthentication.arm() }
             if workspace.selected == .calendar { workspace.calendar?.localAuthentication.arm() }
             ProductWindows.shared.installSelector { workspace.select($0) }
+            ProductWindows.shared.installMailtoHandler { workspace.handleMailto($0) }
             ProductWindows.shared.installOpener { _ in openWindow(id: "suite") }
             SystemIntegration.shared.openHome = { workspace.select(nil); ProductWindows.shared.showSuite() }
             SystemIntegration.shared.openPassForSearch = { workspace.requestPassSearch(); ProductWindows.shared.open(.pass) }

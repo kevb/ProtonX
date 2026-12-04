@@ -88,6 +88,7 @@ struct GeneralSettingsView: View {
     @AppStorage(LockSettings.linkMailCalendarUnlockKey) private var linkMailCalendarUnlock = true
     @AppStorage(LockSettings.passBackgroundCacheSyncKey) private var passBackgroundCacheSync = false
     @AppStorage("suiteStartup") private var suiteStartup = "last"
+    @ObservedObject private var defaultMail: DefaultMailHandler = .shared
     @ObservedObject private var loginItem = LoginItemManager.shared
     var body: some View {
         Form {
@@ -144,6 +145,34 @@ struct GeneralSettingsView: View {
                     }
                 Text("Pass always locks on screen lock, sleep, user switch, or window close. Copied secrets expire after 30 seconds. Optional background cache refresh updates only Pass’s encrypted saved database on disk without holding decrypted items in memory.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Default Mail app") {
+                switch defaultMail.state {
+                case .isDefault:
+                    Label("ProtonX is your default Mail app", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                case .other(let current):
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("ProtonX is not the default Mail app")
+                            Text("Currently handled by \(current).").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(defaultMail.working ? "Setting…" : "Set as Default Mail App") {
+                            Task { await defaultMail.registerAsDefault() }
+                        }
+                        .disabled(defaultMail.working)
+                        .accessibilityIdentifier("setDefaultMailApp")
+                    }
+                case .unavailable:
+                    Text("Default Mail app registration is available in the installed ProtonX app.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let error = defaultMail.error {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                }
+                Text("Clicking a mailto: link anywhere on macOS opens a pre-filled ProtonX Mail draft without sending automatically.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Open source") {
                 Link("Source, license, and notices", destination: URL(string: "https://github.com/kevb/ProtonX")!)
                 Text("GPL-3.0-or-later · No warranty · Independent of Proton AG").font(.caption).foregroundStyle(.secondary)
@@ -151,6 +180,7 @@ struct GeneralSettingsView: View {
         }.formStyle(.grouped).padding(16).frame(maxWidth: .infinity)
             .onAppear {
                 loginItem.refresh()
+                defaultMail.refresh()
                 if UserDefaults.standard.object(forKey: LockSettings.passAutoLockKey) == nil {
                     passAutoLockSeconds = LockSettings.load().passAutoLockSeconds
                 }

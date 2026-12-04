@@ -322,7 +322,12 @@ uses the SDK's original one-use undo object, with a 30-second native lifetime. L
 clears capabilities and undo state; generation checks reject late replies.
 
 Product URLs accept only `protonx://mail`, `protonx://pass` `protonx://calendar` and `protonx://contacts` without credentials,
-paths, query data or fragments. Launchers have no helper, account store or Keychain
+paths, query data or fragments. Standard `mailto:` URLs are parsed with a strict
+allowlist (`to`, `cc`, `bcc`, `subject`, `body`) that strips control characters,
+rejects invalid recipients and header injection, ignores unknown fields such as
+attachments or sender overrides, and only pre-fills a new draft (never sending
+automatically). Default `mailto:` registration is opt-in from Settings and
+limited to the production bundle (`org.kevb.ProtonX`). Launchers have no helper, account store or Keychain
 access. They open the adjacent installed ProtonX bundle and refuse to route to an
 older development copy that is still running. The local installer verifies bundle
 identities/signatures, refuses running installed binaries, swaps directories
