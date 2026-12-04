@@ -11,6 +11,7 @@ import ProtonXCore
     @Published private(set) var pass: PassStore?
     @Published private(set) var mail: NativeMailStore?
     @Published private(set) var calendar: CalendarStore?
+    @Published private(set) var vpn: VPNStore?
     @Published var passSearchRequested = false
     @Published var showingAlias = false
     let previewOnly: Bool
@@ -18,6 +19,7 @@ import ProtonXCore
     private let makePass: () -> PassStore
     private let makeMail: () -> NativeMailStore
     private let makeCalendar: () -> CalendarStore
+    private let makeVPN: () -> VPNStore
     private let makeNotificationsAvailable: Bool
     private var systemAuthenticationSuspended = false
     private var waitingForAccount: ProductRoute?
@@ -27,7 +29,7 @@ import ProtonXCore
     private var observations: Set<AnyCancellable> = []
 
     init(defaults: UserDefaults = .standard, previewOnly: Bool = Bundle.main.bundleIdentifier == "org.kevb.ProtonX.Preview",
-         initialProduct: ProductRoute? = nil, makePass: (() -> PassStore)? = nil, makeMail: (() -> NativeMailStore)? = nil, makeCalendar: (() -> CalendarStore)? = nil) {
+         initialProduct: ProductRoute? = nil, makePass: (() -> PassStore)? = nil, makeMail: (() -> NativeMailStore)? = nil, makeCalendar: (() -> CalendarStore)? = nil, makeVPN: (() -> VPNStore)? = nil) {
         self.defaults = defaults; self.previewOnly = previewOnly; self.makeNotificationsAvailable = makeMail == nil
         self.makePass = makePass ?? {
             let store = PassStore(previewOnly: previewOnly)
@@ -36,6 +38,7 @@ import ProtonXCore
         }
         self.makeMail = makeMail ?? { NativeMailStore(previewOnly: previewOnly) }
         self.makeCalendar = makeCalendar ?? { CalendarStore(previewOnly: previewOnly, defaults: defaults) }
+        self.makeVPN = makeVPN ?? { VPNStore(previewOnly: previewOnly, defaults: defaults) }
         let preference = defaults.string(forKey: "suiteStartup") ?? "last"
         let initial = initialProduct ?? (previewOnly ? nil : (preference == "last" ? defaults.string(forKey: "suiteLastProduct").flatMap(ProductRoute.init(rawValue:)) : ProductRoute(rawValue: preference)))
         select(initial)
@@ -45,7 +48,7 @@ import ProtonXCore
         return switch selected {
         case .pass: pass?.canCreate == true
         case .mail: mail.map { $0.phase == .open && !$0.busy && $0.draft == nil } ?? false
-        case .contacts: false
+        case .contacts, .vpn: false
         case .calendar: calendar.map { $0.canEdit && !$0.busy && $0.editor == nil } ?? false
         case nil: false
         }
@@ -57,6 +60,7 @@ import ProtonXCore
         case .mail: mail.map { $0.phase == .open && !$0.busy && !$0.demo } ?? false
         case .contacts: mail.map { $0.phase == .open && !$0.contactsBusy } ?? false
         case .calendar: calendar.map { $0.isWorkspaceOpen && !$0.busy } ?? false
+        case .vpn: vpn.map { $0.isWorkspaceOpen && !$0.busy } ?? false
         case nil: false
         }
     }
@@ -66,6 +70,7 @@ import ProtonXCore
         case .mail: mail?.isSyncing == true ? (mail?.syncingStatusLabel ?? "Syncing…") : nil
         case .contacts: mail?.contactsBusy == true ? "Syncing contacts…" : nil
         case .calendar: calendar?.isSyncing == true ? "Syncing calendar…" : nil
+        case .vpn: vpn?.isSyncing == true ? "Syncing VPN…" : nil
         case nil: nil
         }
     }
@@ -82,6 +87,9 @@ import ProtonXCore
             return "Refresh Calendar (⌘R)"
         case .contacts:
             return "Refresh Contacts (⌘R)"
+        case .vpn:
+            if let synced = vpn?.lastSyncedAt { return "Refresh VPN · \(SyncTimeFormatter.label(for: synced))" }
+            return "Refresh VPN (⌘R)"
         case nil:
             return "Refresh"
         }
@@ -104,6 +112,10 @@ import ProtonXCore
     private func configureCalendarStore(_ store: CalendarStore) {
         store.setSystemSuspended(systemAuthenticationSuspended)
         if !previewOnly, makeNotificationsAvailable { store.configureNotifications(NativeNotifications.shared) }
+        store.objectWillChange.sink { [weak self] _ in self?.productChanged() }.store(in: &observations)
+    }
+    private func configureVPNStore(_ store: VPNStore) {
+        store.setSystemSuspended(systemAuthenticationSuspended)
         store.objectWillChange.sink { [weak self] _ in self?.productChanged() }.store(in: &observations)
     }
     func openAlias() {
@@ -140,7 +152,7 @@ import ProtonXCore
             if selected == .calendar { waitingForAccount = nil }
             if selected == .calendar && calendar?.phase == .signingIn { calendar?.lock(); accountSourceIsValid = nil }
             if let pending = returnToCalendarFrom, product != pending { returnToCalendarFrom = nil }
-            pass?.cancelLocalUnlock(); mail?.cancelLocalUnlock(); calendar?.cancelLocalUnlock()
+            pass?.cancelLocalUnlock(); mail?.cancelLocalUnlock(); calendar?.cancelLocalUnlock(); vpn?.cancelLocalUnlock()
         }
         if product != .pass { passSearchRequested = false }
         if product == .pass && pass == nil {
@@ -151,6 +163,9 @@ import ProtonXCore
         }
         if product == .calendar && calendar == nil {
             let store = makeCalendar(); calendar = store; configureCalendarStore(store)
+        }
+        if product == .vpn && vpn == nil {
+            let store = makeVPN(); vpn = store; configureVPNStore(store)
         }
         selected = product
         if let product, !previewOnly { defaults.set(product.rawValue, forKey: "suiteLastProduct") }
@@ -169,6 +184,9 @@ import ProtonXCore
             } else if changing {
                 calendar?.localAuthentication.arm()
             }
+        } else if product == .vpn {
+            if changing { vpn?.localAuthentication.arm() }
+            if !previewOnly { prepareAccountSources() }
         }
         if product == .calendar, !previewOnly {
             prepareAccountSources()
@@ -237,6 +255,20 @@ import ProtonXCore
             calendar?.connectAccount(produce:{ try await pass.calendarHandoff() },sourceIsValid:valid)
         }
     }
+    func connectVPN(using product: ProductRoute) {
+        guard selected == .vpn, !previewOnly, vpn?.phase == .welcome, vpn?.busy == false else { return }
+        if product == .mail, let mail {
+            if mail.phase == .locked { select(.mail); return }
+            guard mail.canConnectCalendar, let ticket = mail.accountHandoffGeneration else { return }
+            let valid: @MainActor @Sendable () -> Bool = { [weak mail] in mail?.accountHandoffGeneration == ticket }
+            vpn?.connectAccount(produce: { try await mail.calendarHandoff() }, sourceIsValid: valid)
+        } else if product == .pass, let pass {
+            if pass.phase == .locked { select(.pass); return }
+            guard pass.canConnectCalendar, let ticket = pass.accountHandoffGeneration else { return }
+            let valid: @MainActor @Sendable () -> Bool = { [weak pass] in pass?.accountHandoffGeneration == ticket }
+            vpn?.connectAccount(produce: { try await pass.calendarHandoff() }, sourceIsValid: valid)
+        }
+    }
     private func productChanged() {
         objectWillChange.send()
         // Published callbacks arrive before the new value is set.
@@ -265,6 +297,7 @@ import ProtonXCore
         pass?.setSystemSuspended(suspended)
         mail?.setSystemSuspended(suspended)
         calendar?.setSystemSuspended(suspended)
+        vpn?.setSystemSuspended(suspended)
     }
     func startBackgroundSync() {
         guard !previewOnly else { return }
@@ -300,6 +333,7 @@ import ProtonXCore
         mail?.handleForegroundReturn()
         pass?.handleForegroundReturn()
         calendar?.handleForegroundReturn()
+        vpn?.handleForegroundReturn()
     }
     func handleWindowClose() {
         let settings = LockSettings.load(from: defaults)
@@ -368,7 +402,7 @@ import ProtonXCore
     }
     func refresh() {
         guard canRefresh else { return }
-        switch selected { case .pass: pass?.refresh(); case .mail: mail?.refresh(); case .calendar: calendar?.refresh(); case .contacts: mail?.loadContacts(); case nil: break }
+        switch selected { case .pass: pass?.refresh(); case .mail: mail?.refresh(); case .calendar: calendar?.refresh(); case .contacts: mail?.loadContacts(); case .vpn: vpn?.refresh(); case nil: break }
     }
     func requestPassSearch() { select(.pass); passSearchRequested = true }
 }
@@ -405,6 +439,11 @@ struct SuiteWindow: View {
                     CalendarWindow(store: calendar, isActive: workspace.selected == .calendar, accounts: workspace.calendarAccounts, connectAccount: { workspace.connectCalendar(using:$0) }, useAnotherAccount: { workspace.cancelCalendarAccountIntent() }, lockCalendar: { workspace.lockMailGroup(origin: .calendar) })
                         .opacity(workspace.selected == .calendar ? 1 : 0)
                         .allowsHitTesting(workspace.selected == .calendar).accessibilityHidden(workspace.selected != .calendar)
+                }
+                if let vpn = workspace.vpn {
+                    VPNWindow(store: vpn, isActive: workspace.selected == .vpn, accounts: workspace.calendarAccounts, connectAccount: { workspace.connectVPN(using: $0) }, lockVPN: { workspace.lock(targets: [.vpn], forAutomaticLock: false) })
+                        .opacity(workspace.selected == .vpn ? 1 : 0)
+                        .allowsHitTesting(workspace.selected == .vpn).accessibilityHidden(workspace.selected != .vpn)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -443,7 +482,7 @@ struct SuiteWindow: View {
                     Button { workspace.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                         .help(workspace.refreshHelp)
                         .disabled(!workspace.canRefresh)
-                    if workspace.selected != .contacts {
+                    if workspace.selected != .contacts && workspace.selected != .vpn {
                     if workspace.selected == .pass {
                         Menu {
                             Button("Login or secure note…") { NotificationCenter.default.post(name: .protonXNewItem, object: nil) }
@@ -468,6 +507,7 @@ struct SuiteWindow: View {
             if workspace.selected == .pass { workspace.pass?.localAuthentication.arm() }
             if workspace.selected == .mail || workspace.selected == .contacts { workspace.mail?.localAuthentication.arm() }
             if workspace.selected == .calendar { workspace.calendar?.localAuthentication.arm() }
+            if workspace.selected == .vpn { workspace.vpn?.localAuthentication.arm() }
             ProductWindows.shared.installSelector { workspace.select($0) }
             ProductWindows.shared.installMailtoHandler { workspace.handleMailto($0) }
             ProductWindows.shared.installOpener { _ in openWindow(id: "suite") }
@@ -513,6 +553,7 @@ struct SuiteWindow: View {
             railButton("Mail", symbol: "envelope", product: .mail, shortcut: "⌘2")
             railButton("Calendar", symbol: "calendar", product: .calendar, shortcut: "⌘3")
             railButton("Contacts", symbol: "person.crop.rectangle", product: .contacts, shortcut: "⌘4")
+            railButton("VPN", symbol: "network.badge.shield.half.filled", product: .vpn, shortcut: "⌘5")
             Spacer()
             Button { workspace.lock() } label: { Image(systemName: "lock").frame(width: 46, height: 36) }
                 .buttonStyle(.plain).help("Lock ProtonX (⌘L)").accessibilityLabel("Lock ProtonX")
@@ -541,13 +582,14 @@ struct SuiteWindow: View {
                 Text("Welcome to ProtonX").font(.system(size: 32, weight: .semibold))
                 Text("Your Proton suite, at home on Mac.").font(.title3).foregroundStyle(.secondary)
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 18) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 18) {
                 productCard(.pass, title: "Pass", symbol: "key", subtitle: "Passwords and private notes")
                 productCard(.mail, title: "Mail", symbol: "envelope", subtitle: "Your inbox and conversations")
                 productCard(.contacts, title: "Contacts", symbol: "person.crop.rectangle", subtitle: "People and your address book")
                 productCard(.calendar, title: "Calendar", symbol: "calendar", subtitle: workspace.previewOnly ? "Native preview · sample events" : "Calendars, events and your week")
+                productCard(.vpn, title: "VPN", symbol: "network.badge.shield.half.filled", subtitle: workspace.previewOnly ? "Native preview · sample servers" : "Servers, live loads & WireGuard")
             }
-            .frame(maxWidth: 650)
+            .frame(maxWidth: 820)
             Text("Switch products anytime. Your place stays with you.")
                 .font(.callout).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityIdentifier("suiteHome")
