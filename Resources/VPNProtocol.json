@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "appVersion": "macos-vpn@4.12.0",
+  "appVersion": "web-calendar@5.0.135.5",
   "userAgent": "ProtonX-VPN/0.1",
-  "apiHost": "https://vpn-api.proton.me",
+  "apiHost": "https://mail-api.proton.me",
   "authHost": "https://mail-api.proton.me",
   "maxRequestBytes": 65536,
   "maxResponseBytes": 8388608,
