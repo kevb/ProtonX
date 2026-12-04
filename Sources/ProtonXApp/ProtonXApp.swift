@@ -78,6 +78,7 @@ private struct DetachedMailComposerWindow: View {
 
 struct GeneralSettingsView: View {
     @AppStorage("menuBarEnabled") private var menuBarEnabled = true
+    @AppStorage("menuBarUnreadBadge") private var menuBarUnreadBadge = true
     @AppStorage("quickAccessEnabled") private var quickAccessEnabled = false
     @AppStorage(LockSettings.passAutoLockKey) private var passAutoLockSeconds = LockSettings.defaultPassAutoLockSeconds
     @AppStorage(LockSettings.mailAutoLockKey) private var mailAutoLockSeconds = LockSettings.defaultMailAutoLockSeconds
@@ -87,11 +88,23 @@ struct GeneralSettingsView: View {
     @AppStorage(LockSettings.linkMailCalendarUnlockKey) private var linkMailCalendarUnlock = true
     @AppStorage(LockSettings.passBackgroundCacheSyncKey) private var passBackgroundCacheSync = false
     @AppStorage("suiteStartup") private var suiteStartup = "last"
+    @ObservedObject private var loginItem = LoginItemManager.shared
     var body: some View {
         Form {
             Section("Mac integration") {
+                Toggle("Start ProtonX at login", isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.setEnabled($0) }))
+                    .disabled(loginItem.status == .unavailable)
+                if loginItem.status == .requiresApproval {
+                    Button("Open macOS Login Items…") { loginItem.openSystemLoginItems() }
+                }
+                if let loginMessage = loginItem.message {
+                    Text(loginMessage).font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Show one ProtonX menu-bar icon", isOn: $menuBarEnabled)
                     .onChange(of: menuBarEnabled) { _, _ in SystemIntegration.shared.updateMenuBar() }
+                Toggle("Show unread Mail count in menu bar", isOn: $menuBarUnreadBadge)
+                    .disabled(!menuBarEnabled)
+                    .onChange(of: menuBarUnreadBadge) { _, _ in SystemIntegration.shared.updateMenuBar() }
                 Toggle("Quick access with ⌃⌥P", isOn: $quickAccessEnabled)
                     .onChange(of: quickAccessEnabled) { _, _ in SystemIntegration.shared.updateHotKey() }
                 Picker("On launch", selection: $suiteStartup) {
@@ -137,6 +150,7 @@ struct GeneralSettingsView: View {
             }
         }.formStyle(.grouped).padding(16).frame(maxWidth: .infinity)
             .onAppear {
+                loginItem.refresh()
                 if UserDefaults.standard.object(forKey: LockSettings.passAutoLockKey) == nil {
                     passAutoLockSeconds = LockSettings.load().passAutoLockSeconds
                 }
