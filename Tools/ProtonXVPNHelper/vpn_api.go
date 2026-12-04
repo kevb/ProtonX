@@ -12,9 +12,75 @@ import (
 )
 
 const (
-	maxHTTPBodyBytes  = 8 * 1024 * 1024
-	maxLogicalServers = 20000
+	maxHTTPBodyBytes  = 32 * 1024 * 1024
+	maxLogicalServers = 25000
 )
+
+type apiDiagnosticError struct {
+	cause  error
+	stage  string
+	status int
+	code   int
+}
+
+func (e *apiDiagnosticError) Error() string {
+	return e.cause.Error()
+}
+
+func (e *apiDiagnosticError) Unwrap() error {
+	return e.cause
+}
+
+func (e *apiDiagnosticError) diagnostic() string {
+	return formatDiagnostic(e.stage, e.status, e.code)
+}
+
+func formatDiagnostic(stage string, status, code int) string {
+	var b strings.Builder
+	b.WriteString("stage=")
+	b.WriteString(stage)
+	if status > 0 {
+		b.WriteString(" http=")
+		b.WriteString(itoa(status))
+	}
+	if code != 0 {
+		b.WriteString(" code=")
+		b.WriteString(itoa(code))
+	}
+	return b.String()
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+func extractProtonCode(body []byte) int {
+	var env struct {
+		Code int `json:"Code"`
+	}
+	if json.Unmarshal(body, &env) == nil {
+		return env.Code
+	}
+	return 0
+}
 
 var (
 	errSessionExpired = errors.New("session_expired")
@@ -158,10 +224,10 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 		return nil, resp.StatusCode, errTooLarge
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, resp.StatusCode, errSessionExpired
+		return nil, resp.StatusCode, &apiDiagnosticError{cause: errSessionExpired, stage: path, status: resp.StatusCode, code: extractProtonCode(body)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, errors.New("operation_failed")
+		return nil, resp.StatusCode, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: path, status: resp.StatusCode, code: extractProtonCode(body)}
 	}
 	return body, resp.StatusCode, nil
 }

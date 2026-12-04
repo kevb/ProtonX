@@ -91,10 +91,19 @@ public protocol NativeVPNRunning: Sendable {
     func cancelAll()
 }
 
+public struct NativeVPNDiagnosticError: Error, LocalizedError, Sendable {
+    public let failure: NativeVPNFailure
+    public let diagnostic: String
+    public var errorDescription: String? {
+        guard !diagnostic.isEmpty else { return failure.localizedDescription }
+        return "\(failure.localizedDescription) (\(diagnostic))"
+    }
+}
+
 /// Persistent private-pipe client for `protonx-vpn`. Credentials travel only over
 /// private stdin; raw helper stderr is never logged.
 public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
-    private static let maxReplyBytes = 8 * 1024 * 1024
+    private static let maxReplyBytes = 24 * 1024 * 1024
     private static let timeoutSeconds: TimeInterval = 45
 
     private struct WirePacket: Encodable {
@@ -107,6 +116,7 @@ public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
         let id: UInt64
         let result: NativeVPNResult?
         let failure: NativeVPNFailure?
+        let diagnostic: String?
     }
 
     private let helperURL: @Sendable () -> URL?
@@ -224,10 +234,16 @@ public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
             resetLocked()
             throw ProtonXError.invalidResponse
         }
-        if let failure = reply.failure { throw failure }
+        if let failure = reply.failure {
+            if let diag = reply.diagnostic, !diag.isEmpty, diag.count <= 96,
+               diag.unicodeScalars.allSatisfy({ ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x61 && $0.value <= 0x7a) || $0 == "_" || $0 == "=" || $0 == " " || $0 == "/" || $0 == "-" }) {
+                throw NativeVPNDiagnosticError(failure: failure, diagnostic: diag)
+            }
+            throw failure
+        }
         guard let result = reply.result else { throw ProtonXError.invalidResponse }
         if let servers = result.servers {
-            guard servers.count <= 20_000 else { throw NativeVPNFailure.tooLarge }
+            guard servers.count <= 25_000 else { throw NativeVPNFailure.tooLarge }
             try servers.forEach { try $0.validate() }
         }
         return result

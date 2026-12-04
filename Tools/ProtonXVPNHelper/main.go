@@ -19,7 +19,7 @@ import (
 
 const (
 	maxInput  = 64 * 1024
-	maxOutput = 8 * 1024 * 1024
+	maxOutput = 24 * 1024 * 1024
 )
 
 var (
@@ -58,10 +58,11 @@ type packet struct {
 }
 
 type reply struct {
-	Schema  int    `json:"schema"`
-	ID      uint64 `json:"id"`
-	Result  any    `json:"result,omitempty"`
-	Failure string `json:"failure,omitempty"`
+	Schema     int    `json:"schema"`
+	ID         uint64 `json:"id"`
+	Result     any    `json:"result,omitempty"`
+	Failure    string `json:"failure,omitempty"`
+	Diagnostic string `json:"diagnostic,omitempty"`
 }
 
 type result struct {
@@ -283,7 +284,7 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 
 	case "account_handoff":
 		if e.client != nil || e.pendingSession != nil {
-			return nil, errHandoff
+			return nil, &apiDiagnosticError{cause: errHandoff, stage: "handoff_state"}
 		}
 		if _, err := e.loadSession(); err == nil {
 			return result{Phase: "locked"}, nil
@@ -291,8 +292,11 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 			return nil, errStorage
 		}
 		fork, err := consumeSessionFork(ctx, e.httpClient, e.authHost, c.Handoff.Selector)
-		if err != nil || fork.UserID != c.Handoff.AccountID {
-			return nil, errHandoff
+		if err != nil {
+			return nil, &apiDiagnosticError{cause: errHandoff, stage: "fork_redeem"}
+		}
+		if fork.UserID != c.Handoff.AccountID {
+			return nil, &apiDiagnosticError{cause: errHandoff, stage: "fork_user_mismatch"}
 		}
 		candidate := savedSession{
 			UID:          fork.UID,
@@ -301,10 +305,14 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 			AppVersion:   handoffAppVersion,
 		}
 		// Verify the forked session can access /vpn/v2 before staging it.
-		if body, _, err := doAuthenticatedGET(ctx, e.httpClient, e.vpnHost, "/vpn/v2", candidate); err != nil {
-			return nil, errHandoff
+		if body, status, err := doAuthenticatedGET(ctx, e.httpClient, e.vpnHost, "/vpn/v2", candidate); err != nil {
+			var diag *apiDiagnosticError
+			if errors.As(err, &diag) {
+				return nil, &apiDiagnosticError{cause: errHandoff, stage: "handoff_vpn_v2", status: diag.status, code: diag.code}
+			}
+			return nil, &apiDiagnosticError{cause: errHandoff, stage: "handoff_vpn_v2", status: status}
 		} else if _, err := parseVPNAccount(body); err != nil {
-			return nil, errHandoff
+			return nil, &apiDiagnosticError{cause: errHandoff, stage: "handoff_parse_v2", code: extractProtonCode(body)}
 		}
 		e.pendingSession = &candidate
 		e.handoffExpires = c.Handoff.Expires
@@ -351,7 +359,7 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 		}
 		account, err := parseVPNAccount(accBody)
 		if err != nil {
-			return nil, err
+			return nil, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "parse_vpn_v2", code: extractProtonCode(accBody)}
 		}
 		logBody, err := e.getWithRefresh(ctx, "/vpn/v1/logicals")
 		if err != nil {
@@ -359,7 +367,7 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 		}
 		servers, err := parseLogicalServers(logBody)
 		if err != nil {
-			return nil, err
+			return nil, &apiDiagnosticError{cause: err, stage: "parse_logicals", code: extractProtonCode(logBody)}
 		}
 		return result{Phase: "connected", Account: &account, Servers: servers}, nil
 
@@ -441,7 +449,12 @@ func main() {
 			res, hErr := engine.handle(ctx, pkt.Command)
 			cancel()
 			if hErr != nil {
-				out = reply{Schema: 1, ID: pkt.ID, Failure: failureCode(hErr)}
+				diag := ""
+				var de *apiDiagnosticError
+				if errors.As(hErr, &de) {
+					diag = de.diagnostic()
+				}
+				out = reply{Schema: 1, ID: pkt.ID, Failure: failureCode(hErr), Diagnostic: diag}
 			} else {
 				out = reply{Schema: 1, ID: pkt.ID, Result: res}
 			}
