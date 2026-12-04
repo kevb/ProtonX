@@ -1336,6 +1336,8 @@ final class NativeMailStore: ObservableObject {
     /// the next sign-in initializes a fresh SQLCipher-encrypted profile from Proton.
     func resetLocalStorageForEncryptedUpgrade() {
         guard !previewOnly, !demo, !busy, storageUpgradeRequired else { return }
+        retainedState = nil
+        stopLockedBackgroundSync(keepHelper: false)
         epoch.invalidate(); selectionEpoch.invalidate(); operation?.cancel(); selection?.cancel(); polling?.cancel()
         runner.cancelAll(); localAuthentication.cancel()
         let fm = FileManager.default
@@ -1361,7 +1363,7 @@ final class NativeMailStore: ObservableObject {
                 }
             }
         }
-        hasSession = false
+        hasSession = false; helperSessionActive = false
         defaults.set(false, forKey: "nativeMailConnected")
         storageUpgradeRequired = false
         error = nil
