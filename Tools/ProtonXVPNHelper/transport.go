@@ -88,7 +88,7 @@ func (t *originLockedTransport) RoundTrip(req *http.Request) (*http.Response, er
 
 func newHTTPClient(allowedURLs ...string) *http.Client {
 	return &http.Client{
-		Timeout:   45 * time.Second,
+		Timeout:   90 * time.Second,
 		Transport: newHardenedTransport(allowedURLs...),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("redirect refused")

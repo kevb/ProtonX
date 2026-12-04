@@ -104,7 +104,7 @@ public struct NativeVPNDiagnosticError: Error, LocalizedError, Sendable {
 /// private stdin; raw helper stderr is never logged.
 public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
     private static let maxReplyBytes = 24 * 1024 * 1024
-    private static let timeoutSeconds: TimeInterval = 45
+    private static let timeoutSeconds: TimeInterval = 95
 
     private struct WirePacket: Encodable {
         let schema = 1
@@ -252,18 +252,18 @@ public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
     private func readLineLocked(from handle: FileHandle, timeout: TimeInterval) throws -> Data {
         let fd = handle.fileDescriptor
         let deadline = Date().addingTimeInterval(timeout)
-        var chunk = [UInt8](repeating: 0, count: 16_384)
+        var chunk = [UInt8](repeating: 0, count: 262_144)
+        if let nl = buffer.firstIndex(of: 0x0A) {
+            let line = Data(buffer[..<nl])
+            buffer.removeSubrange(...nl)
+            return line
+        }
         while true {
-            if let nl = buffer.firstIndex(of: 0x0A) {
-                let line = Data(buffer[..<nl])
-                buffer.removeSubrange(...nl)
-                return line
-            }
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else {
                 process?.terminate()
                 resetLocked()
-                throw NativeVPNFailure.operationFailed
+                throw NativeVPNDiagnosticError(failure: .operationFailed, diagnostic: "stage=ipc_timeout")
             }
             var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let waitMs = Int32(min(max(remaining * 1000, 1), 1000))
@@ -272,19 +272,26 @@ public final class NativeVPNService: NativeVPNRunning, @unchecked Sendable {
             if ready < 0 {
                 if errno == EINTR { continue }
                 resetLocked()
-                throw NativeVPNFailure.operationFailed
+                throw NativeVPNDiagnosticError(failure: .operationFailed, diagnostic: "stage=ipc_poll")
             }
             let n = Darwin.read(fd, &chunk, chunk.count)
             if n <= 0 {
                 resetLocked()
-                throw NativeVPNFailure.operationFailed
+                throw NativeVPNDiagnosticError(failure: .operationFailed, diagnostic: "stage=ipc_eof")
             }
             if buffer.count + n > Self.maxReplyBytes {
                 process?.terminate()
                 resetLocked()
                 throw NativeVPNFailure.tooLarge
             }
+            let startOffset = buffer.count
             buffer.append(contentsOf: chunk[..<n])
+            if let relNL = chunk[..<n].firstIndex(of: 0x0A) {
+                let absNL = startOffset + relNL
+                let line = Data(buffer[..<absNL])
+                buffer.removeSubrange(...absNL)
+                return line
+            }
         }
     }
 }

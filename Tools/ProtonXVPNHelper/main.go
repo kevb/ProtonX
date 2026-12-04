@@ -357,7 +357,7 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 			}
 			return nil, errStorage
 		}
-		if s.AppVersion != "" && !strings.HasPrefix(s.AppVersion, "macos-vpn@") {
+		if !strings.HasPrefix(s.AppVersion, "macos-vpn@") {
 			_ = e.backend.Delete()
 			return nil, errSessionExpired
 		}
@@ -465,7 +465,11 @@ func main() {
 		if decErr != nil {
 			out = reply{Schema: 1, ID: pkt.ID, Failure: failureCode(decErr)}
 		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			timeout := 45 * time.Second
+			if pkt.Command.Method == "snapshot" {
+				timeout = 90 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			res, hErr := engine.handle(ctx, pkt.Command)
 			cancel()
 			if hErr != nil {

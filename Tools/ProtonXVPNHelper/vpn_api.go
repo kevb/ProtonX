@@ -345,19 +345,31 @@ func parseLogicalServers(body []byte) ([]vpnLogicalServer, error) {
 		if score < 0 {
 			score = 0
 		}
-		phys := make([]vpnPhysicalServer, 0, min(len(s.Servers), 64))
-		for i, p := range s.Servers {
-			if i >= 64 || p.ID == "" {
-				break
+		var phys []vpnPhysicalServer
+		var fallback *vpnPhysicalServer
+		for _, p := range s.Servers {
+			if p.ID == "" {
+				continue
 			}
-			phys = append(phys, vpnPhysicalServer{
+			entry := vpnPhysicalServer{
 				ID:              truncateString(p.ID, 128),
 				EntryIP:         truncateString(p.EntryIP, 64),
 				ExitIP:          truncateString(p.ExitIP, 64),
 				Domain:          truncateString(p.Domain, 255),
 				Status:          p.Status,
 				X25519PublicKey: truncateString(p.X25519PublicKey, 64),
-			})
+			}
+			if p.Status > 0 && entry.X25519PublicKey != "" {
+				phys = []vpnPhysicalServer{entry}
+				break
+			}
+			if fallback == nil || (fallback.Status <= 0 && p.Status > 0) {
+				copyEntry := entry
+				fallback = &copyEntry
+			}
+		}
+		if len(phys) == 0 && fallback != nil {
+			phys = []vpnPhysicalServer{*fallback}
 		}
 		out = append(out, vpnLogicalServer{
 			ID:           truncateString(s.ID, 128),
