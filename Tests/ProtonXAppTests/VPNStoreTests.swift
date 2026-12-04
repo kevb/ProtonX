@@ -109,11 +109,6 @@ struct VPNStoreTests {
         #expect(store.connectionState == .disconnected)
         #expect(store.error == NativeVPNFailure.tunnelUnavailable.localizedDescription)
 
-        // Lock clears visible servers and transitions to locked.
-        store.lock()
-        #expect(store.phase == .locked)
-        #expect(store.servers.isEmpty)
-
         // Sign out clears session hint and returns to welcome.
         store.signOut()
         for _ in 0..<40 where store.phase != .welcome {
@@ -123,12 +118,39 @@ struct VPNStoreTests {
         #expect(defaults.bool(forKey: "nativeVPNConnected") == false)
     }
 
-    @Test func suiteWorkspaceSelectsAndLocksVPN() {
+    @Test func savedSessionAutoRestoresWithoutLockPrompt() async throws {
+        let defaults = makeIsolatedDefaults()
+        defaults.set(true, forKey: "nativeVPNConnected")
+        let runner = MockVPNRunner { cmd in
+            switch cmd.method {
+            case "restore":
+                return NativeVPNResult(phase: "connected")
+            case "snapshot":
+                return NativeVPNResult(
+                    phase: "connected",
+                    account: VPNSyntheticFixtures.account,
+                    servers: Array(VPNSyntheticFixtures.servers.prefix(2))
+                )
+            default:
+                throw NativeVPNFailure.invalidInput
+            }
+        }
+        let store = VPNStore(previewOnly: false, runner: runner, defaults: defaults)
+        for _ in 0..<40 where store.servers.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(store.phase == .connected)
+        #expect(store.servers.count == 2)
+    }
+
+    @Test func suiteWorkspaceSelectsAndKeepsVPNUnlockedOnSuiteLock() {
         let defaults = makeIsolatedDefaults()
         let workspace = SuiteWorkspace(defaults: defaults, previewOnly: true, initialProduct: .vpn)
         #expect(workspace.selected == .vpn)
         #expect(workspace.vpn?.phase == .preview)
         #expect(workspace.canRefresh == true)
         #expect(workspace.canCreate == false)
+        workspace.lock()
+        #expect(workspace.vpn?.phase == .preview)
     }
 }

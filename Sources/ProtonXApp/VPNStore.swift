@@ -50,9 +50,11 @@ enum VPNPhase: Equatable {
         self.localAuthentication = localAuthentication
         let saved = !previewOnly && defaults.bool(forKey: Self.connectedHintKey)
         self.hasSession = saved
-        self.phase = previewOnly ? .preview : (saved ? .locked : .welcome)
+        self.phase = previewOnly ? .preview : (saved ? .signingIn : .welcome)
         if previewOnly {
             loadSyntheticPreviewData()
+        } else if saved {
+            restoreSavedSession()
         }
     }
 
@@ -87,13 +89,34 @@ enum VPNPhase: Equatable {
         localAuthentication.systemSuspended = suspended
     }
 
-    func handleForegroundReturn() {
-        guard !previewOnly, phase == .locked else { return }
-        localAuthentication.arm()
-    }
+    func handleForegroundReturn() {}
 
     func cancelLocalUnlock() {
         localAuthentication.cancel()
+    }
+
+    func restoreSavedSession() {
+        guard !previewOnly, hasSession, !busy else { return }
+        error = nil; notice = nil
+        phase = .signingIn
+        let ticket = epoch.value
+        perform(ticket: ticket) { [self] in
+            let res = try await runner.request(try NativeVPNCommand("restore"))
+            guard res.phase == "connected", epoch.accepts(ticket), !Task.isCancelled else {
+                throw ProtonXError.invalidResponse
+            }
+            return { [self] in finishConnected(ticket: ticket) }
+        } onFailure: { [self] message in
+            if message == NativeVPNFailure.sessionExpired.localizedDescription {
+                hasSession = false
+                defaults.set(false, forKey: Self.connectedHintKey)
+                phase = .welcome
+                error = nil
+            } else {
+                phase = .welcome
+                error = message
+            }
+        }
     }
 
     // MARK: - Synthetic Preview

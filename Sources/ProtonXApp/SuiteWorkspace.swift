@@ -396,12 +396,6 @@ import ProtonXCore
             calendar.lock(preserveRetainedState: keepMailSync)
             if rearm, calendar.phase == .locked { calendar.localAuthentication.arm() }
         }
-        if targets.contains(.vpn), let vpn, !forAutomaticLock || (vpn.phase != .locked && vpn.phase != .welcome) || vpn.busy {
-            let rearm = forAutomaticLock && !vpn.previewOnly &&
-                (vpn.phase == .connected || (vpn.localAuthentication.state == .authenticating && vpn.localAuthentication.mode == .touchID))
-            vpn.lock()
-            if rearm, vpn.phase == .locked { vpn.localAuthentication.arm() }
-        }
         if targets.contains(.mail) {
             NotificationCenter.default.post(name: .protonXLock, object: nil)
         }

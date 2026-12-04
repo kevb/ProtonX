@@ -448,9 +448,6 @@ struct VPNWindow: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(store.busy || store.servers.isEmpty)
-                Button("Lock") { lockVPN() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 Button("Sign Out", role: .destructive) { store.signOut() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
