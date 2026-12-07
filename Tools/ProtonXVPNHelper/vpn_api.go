@@ -242,6 +242,9 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 	req.Header.Set("Authorization", "Bearer "+sess.AccessToken)
 	req.Header.Set("x-pm-appversion", sess.effectiveAppVersion())
 	req.Header.Set("User-Agent", vpnUserAgent)
+	if strings.HasPrefix(path, "/vpn/v1/logicals") {
+		req.Header.Set("If-Modified-Since", "Thu, 01 Jan 1970 00:00:00 GMT")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -319,12 +322,15 @@ func parseLogicalServers(body []byte) ([]vpnLogicalServer, error) {
 			Load         int     `json:"Load"`
 			Score        float64 `json:"Score"`
 			Servers      []struct {
-				ID              string `json:"ID"`
-				EntryIP         string `json:"EntryIP"`
-				ExitIP          string `json:"ExitIP"`
-				Domain          string `json:"Domain"`
-				Status          int    `json:"Status"`
-				X25519PublicKey string `json:"X25519PublicKey"`
+				ID               string `json:"ID"`
+				EntryIP          string `json:"EntryIP"`
+				ExitIP           string `json:"ExitIP"`
+				Domain           string `json:"Domain"`
+				Status           int    `json:"Status"`
+				X25519PublicKey  string `json:"X25519PublicKey"`
+				EntryPerProtocol map[string]struct {
+					IPv4 string `json:"IPv4"`
+				} `json:"EntryPerProtocol"`
 			} `json:"Servers"`
 		} `json:"LogicalServers"`
 	}
@@ -359,9 +365,18 @@ func parseLogicalServers(body []byte) ([]vpnLogicalServer, error) {
 			if p.ID == "" {
 				continue
 			}
+			entryIP := truncateString(p.EntryIP, 64)
+			if entryIP == "" {
+				for _, proto := range []string{"WireGuardUDP", "WireGuardTCP", "WireGuardTLS"} {
+					if ep, ok := p.EntryPerProtocol[proto]; ok && ep.IPv4 != "" {
+						entryIP = truncateString(ep.IPv4, 64)
+						break
+					}
+				}
+			}
 			entry := vpnPhysicalServer{
 				ID:              truncateString(p.ID, 128),
-				EntryIP:         truncateString(p.EntryIP, 64),
+				EntryIP:         entryIP,
 				ExitIP:          truncateString(p.ExitIP, 64),
 				Domain:          truncateString(p.Domain, 255),
 				Status:          p.Status,

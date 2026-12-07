@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "appVersion": "macos-vpn@4.12.0",
+  "appVersion": "macos-vpn@7.0.0",
   "userAgent": "ProtonX-VPN/0.1",
   "apiHost": "https://vpn-api.proton.me",
   "authHost": "https://vpn-api.proton.me",

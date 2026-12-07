@@ -381,7 +381,11 @@ func (e *vpnEngine) handle(ctx context.Context, c command) (any, error) {
 		if err != nil {
 			return nil, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: "parse_vpn_v2", code: extractProtonCode(accBody)}
 		}
-		logBody, err := e.getWithRefresh(ctx, "/vpn/v1/logicals")
+		logicalsPath := "/vpn/v1/logicals?WithState=1&WithEntriesForProtocols=WireGuardUDP,WireGuardTCP,WireGuardTLS"
+		if account.MaxTier == 0 {
+			logicalsPath += "&Tier=0"
+		}
+		logBody, err := e.getWithRefresh(ctx, logicalsPath)
 		if err != nil {
 			return nil, err
 		}
