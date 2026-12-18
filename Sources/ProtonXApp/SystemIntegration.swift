@@ -7,6 +7,7 @@ import ProtonXCore
 extension Notification.Name {
     static let protonXNewEvent = Notification.Name("ProtonX.newEvent")
     static let protonXFocusCalendarSearch = Notification.Name("ProtonX.focusCalendarSearch")
+    static let protonXFocusVPNSearch = Notification.Name("ProtonX.focusVPNSearch")
     static let protonXNewMessage = Notification.Name("ProtonX.newMessage")
     static let protonXRefreshMail = Notification.Name("ProtonX.refreshMail")
     static let protonXFocusMailSearch = Notification.Name("ProtonX.focusMailSearch")
@@ -26,6 +27,7 @@ final class SystemIntegration: NSObject {
     var composeMail: (() -> Void)?
     var openContacts: (() -> Void)? = { ProductWindows.shared.open(.contacts) }
     var openCalendar: (() -> Void)? = { ProductWindows.shared.open(.calendar) }
+    var openVPN: (() -> Void)? = { ProductWindows.shared.open(.vpn) }
     var openSettings: (() -> Void)?
     var lockSuite: (() -> Void)?
     var lockSuiteAutomatically: (() -> Void)?

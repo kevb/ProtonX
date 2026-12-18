@@ -199,6 +199,18 @@ include passwords, tokens, real message bodies or vault exports in public issues
 - No telemetry is added. Upstream Pass telemetry is disabled. Upstream automatic
   update checks are skipped by the patched helper in native mode. No auto-updater
   silently replaces this patched executable.
+- Native VPN uses a dedicated Go helper (`protonx-vpn`) backed by Proton's pinned
+  `go-proton-api` for SRP authentication, 2FA, and token refresh, with isolated
+  local Keychain storage (`org.kevb.ProtonX.VPN.Native`, `kSecAttrSynchronizable = false`,
+  `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). Network transport is origin-locked
+  to `https://vpn-api.proton.me` and `https://mail-api.proton.me` with TLS 1.2+ and
+  redirects refused. Requests are bounded to 64 KiB, replies to 8 MiB, and server
+  directories to 20,000 entries. Credentials and one-use session-fork handoffs travel
+  only over private stdin and are never logged or passed in argv/environment. Server
+  subscription tiers (`MaxTier`) remain authoritative. Live WireGuard key/certificate
+  provisioning (VPN-3) and the macOS `NEPacketTunnelProvider` tunnel backend (VPN-4)
+  are behind an explicit `VPNTunnelBackend` protocol; until configured, live sessions
+  honestly report `tunnel_unavailable` rather than simulating tunnel encryption.
 
 ## Mail translation
 
