@@ -233,6 +233,13 @@ func consumeSessionFork(ctx context.Context, client *http.Client, origin, select
 	}, nil
 }
 
+func cleanStagePath(path string) string {
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	return strings.Trim(strings.ReplaceAll(strings.ToLower(path), "/", "_"), "_")
+}
+
 func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path string, sess savedSession) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+path, nil)
 	if err != nil {
@@ -248,18 +255,18 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		stage := "net_do_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		stage := "net_do_" + cleanStagePath(path)
 		if errors.Is(err, context.DeadlineExceeded) {
-			stage = "timeout_do_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+			stage = "timeout_do_" + cleanStagePath(path)
 		}
 		return nil, 0, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: stage}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
-		stage := "net_read_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+		stage := "net_read_" + cleanStagePath(path)
 		if errors.Is(err, context.DeadlineExceeded) {
-			stage = "timeout_read_" + strings.Trim(strings.ReplaceAll(path, "/", "_"), "_")
+			stage = "timeout_read_" + cleanStagePath(path)
 		}
 		return nil, resp.StatusCode, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: stage, status: resp.StatusCode}
 	}
@@ -267,10 +274,10 @@ func doAuthenticatedGET(ctx context.Context, client *http.Client, baseURL, path 
 		return nil, resp.StatusCode, errTooLarge
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, resp.StatusCode, &apiDiagnosticError{cause: errSessionExpired, stage: path, status: resp.StatusCode, code: extractProtonCode(body)}
+		return nil, resp.StatusCode, &apiDiagnosticError{cause: errSessionExpired, stage: cleanStagePath(path), status: resp.StatusCode, code: extractProtonCode(body)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: path, status: resp.StatusCode, code: extractProtonCode(body)}
+		return nil, resp.StatusCode, &apiDiagnosticError{cause: errors.New("operation_failed"), stage: cleanStagePath(path), status: resp.StatusCode, code: extractProtonCode(body)}
 	}
 	return body, resp.StatusCode, nil
 }

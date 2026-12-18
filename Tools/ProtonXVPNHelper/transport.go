@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	defaultVPNHost    = "https://vpn-api.proton.me"
-	defaultAuthHost   = "https://vpn-api.proton.me"
+	defaultVPNHost    = "https://mail-api.proton.me"
+	defaultAuthHost   = "https://mail-api.proton.me"
 	vpnAppVersion     = "macos-vpn@7.0.0"
 	handoffAppVersion = "macos-vpn@7.0.0"
 	vpnUserAgent      = "ProtonX-VPN/0.1"
